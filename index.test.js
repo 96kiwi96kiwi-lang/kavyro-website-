@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import net from 'node:net';
@@ -188,7 +188,7 @@ test('focused skip link and main content use a clearly visible outline', () => {
  */
 function chromeBinary() {
   const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  if (fromEnv && isRunnableChrome(fromEnv)) return fromEnv;
   for (const candidate of [
     '/usr/bin/google-chrome-stable',
     '/usr/bin/google-chrome',
@@ -196,9 +196,26 @@ function chromeBinary() {
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
   ]) {
-    if (existsSync(candidate)) return candidate;
+    if (isRunnableChrome(candidate)) return candidate;
   }
   return '';
+}
+
+/**
+ * Reject stale distro wrappers whose browser payload is missing. Without this
+ * probe an executable `/usr/bin/chromium` can be selected even though launching
+ * it always exits before creating a DevTools socket.
+ *
+ * @param {string} candidate
+ * @returns {boolean}
+ */
+function isRunnableChrome(candidate) {
+  if (!existsSync(candidate)) return false;
+  const probe = spawnSync(candidate, ['--version'], {
+    encoding: 'utf8',
+    timeout: 5_000,
+  });
+  return probe.status === 0 && !probe.error;
 }
 
 /**
