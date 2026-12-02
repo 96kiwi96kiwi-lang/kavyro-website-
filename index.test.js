@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import net from 'node:net';
@@ -10,6 +10,18 @@ import test from 'node:test';
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const css = readFileSync(new URL('./src/styles.css', import.meta.url), 'utf8');
 const pageUrl = new URL('./index.html', import.meta.url).href;
+
+test('homepage exposes one canonical URL and complete basic social metadata', () => {
+  const description = 'KAVYRO official token information and read-only liquidity reward safety status.';
+  assert.equal((html.match(/<link\b[^>]*\brel="canonical"/gi) ?? []).length, 1);
+  assert.match(html, /<link\b[^>]*\brel="canonical"[^>]*\bhref="https:\/\/kavyrocoin\.com\/"[^>]*>/i);
+  assert.match(html, new RegExp(`<meta\\b[^>]*\\bname="description"[^>]*\\bcontent="${escapeRegExp(description)}"[^>]*>`, 'i'));
+  assert.match(html, /<meta\b[^>]*\bproperty="og:title"[^>]*\bcontent="KAVYRO"[^>]*>/i);
+  assert.match(html, new RegExp(`<meta\\b[^>]*\\bproperty="og:description"[^>]*\\bcontent="${escapeRegExp(description)}"[^>]*>`, 'i'));
+  assert.match(html, /<meta\b[^>]*\bproperty="og:url"[^>]*\bcontent="https:\/\/kavyrocoin\.com\/"[^>]*>/i);
+  assert.match(html, /<meta\b[^>]*\bproperty="og:type"[^>]*\bcontent="website"[^>]*>/i);
+  assert.match(html, /<meta\b[^>]*\bname="twitter:card"[^>]*\bcontent="summary"[^>]*>/i);
+});
 
 /**
  * @param {string} source
@@ -176,15 +188,34 @@ test('focused skip link and main content use a clearly visible outline', () => {
  */
 function chromeBinary() {
   const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  if (fromEnv && isRunnableChrome(fromEnv)) return fromEnv;
   for (const candidate of [
     '/usr/bin/google-chrome-stable',
     '/usr/bin/google-chrome',
     '/usr/local/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
   ]) {
-    if (existsSync(candidate)) return candidate;
+    if (isRunnableChrome(candidate)) return candidate;
   }
   return '';
+}
+
+/**
+ * Reject stale distro wrappers whose browser payload is missing. Without this
+ * probe an executable `/usr/bin/chromium` can be selected even though launching
+ * it always exits before creating a DevTools socket.
+ *
+ * @param {string} candidate
+ * @returns {boolean}
+ */
+function isRunnableChrome(candidate) {
+  if (!existsSync(candidate)) return false;
+  const probe = spawnSync(candidate, ['--version'], {
+    encoding: 'utf8',
+    timeout: 5_000,
+  });
+  return probe.status === 0 && !probe.error;
 }
 
 /**
@@ -556,7 +587,7 @@ const chrome = chromeBinary();
 
 test('skip link works for keyboard and pointer users on a phone and on desktop', {
   timeout: 60_000,
-  skip: chrome ? false : 'Google Chrome is not installed',
+  skip: chrome ? false : 'Chrome or Chromium is not installed',
 }, async (t) => {
   const browser = await launchChrome(chrome);
   try {
